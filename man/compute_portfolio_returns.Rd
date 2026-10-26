@@ -9,12 +9,15 @@ compute_portfolio_returns(
   sorting_variables,
   sorting_method,
   rebalancing_month = NULL,
+  holding_period = 1L,
+  skip = 0L,
   breakpoint_options_main,
   breakpoint_options_secondary = NULL,
   breakpoint_function_main = compute_breakpoints,
   breakpoint_function_secondary = compute_breakpoints,
   min_portfolio_size = 1L,
   cap_weight = 0.8,
+  cap_weight_exchanges = "NYSE",
   data_options = NULL,
   quiet = FALSE
 )
@@ -51,6 +54,27 @@ example, setting it to \code{7} creates portfolios in July that are held
 constant until June of the following year. The default \code{NULL} corresponds
 to periodic rebalancing.}
 
+\item{holding_period}{A positive integer specifying for how many periods
+portfolios are held. With the default \code{1L}, portfolios are rebalanced
+every period. With \code{holding_period = K > 1}, portfolios are formed every
+period and each cohort is held for \code{K} periods, so that \code{K} overlapping
+cohorts are held at any time (staggered rebalancing, as in Jegadeesh and
+Titman, 1993). The return of a portfolio in a period is the
+equal-weighted average of the returns of the cohorts held in that
+period; within a cohort, returns are weighted as in the
+\verb{ret_excess_*} columns, using the weights of the holding period. A stock
+stays in its cohort for the whole holding period even if its sorting
+variables are missing in a later period. Cannot be combined with
+\code{rebalancing_month}.}
+
+\item{skip}{A non-negative integer specifying the number of periods
+between portfolio formation and the first holding period. The default
+\code{0L} holds a cohort from the period in which it is formed, consistent
+with sorting variables that are already lagged (i.e., known at the start
+of the period). Jegadeesh and Titman (1993), e.g., also report
+strategies that skip one period. Cannot be combined with
+\code{rebalancing_month}.}
+
 \item{breakpoint_options_main}{A named list of \code{\link[=breakpoint_options]{breakpoint_options()}}
 passed to \code{breakpoint_function_main} for the main sorting variable.}
 
@@ -80,6 +104,15 @@ at which market capitalization is capped per date when computing capped
 value-weighted excess returns (i.e., \code{ret_excess_vw_capped}). Defaults to
 \code{0.8}.}
 
+\item{cap_weight_exchanges}{A character vector of exchanges whose stocks
+determine the cap: market capitalization is capped at the \code{cap_weight}
+percentile of the stocks listed on these exchanges on each date. Defaults
+to \code{"NYSE"}, following Jensen, Kelly, and Pedersen (2023), who cap at the
+80th percentile of NYSE stocks. \code{NULL} uses all stocks. If the exchange
+column (mapped via \code{\link[=data_options]{data_options()}}) is missing, or no stock is listed on
+these exchanges on a date, the percentile of all stocks is used and a
+message says so.}
+
 \item{data_options}{A list of class \code{tidyfinance_data_options} (created via
 \code{\link[=data_options]{data_options()}}) specifying column name mappings. The \code{id} element is
 used to specify the entity (i.e., firm), \code{date} is used to specify the
@@ -87,7 +120,8 @@ date column, \code{ret_excess} is used to specify the excess return column, and
 \code{mktcap_lag} is used to specify the market capitalization. Uses
 \code{\link[=data_options]{data_options()}} default if \code{NULL}: \code{"id" = "permno"},
 \code{"date" = "date"}, \code{"ret_excess" = "ret_excess"}, and
-\code{"mktcap_lag" = "mktcap_lag"}.}
+\code{"mktcap_lag" = "mktcap_lag"}. The \code{exchange} element (default
+\code{"exchange"}) is used with \code{cap_weight_exchanges}.}
 
 \item{quiet}{A logical value indicating whether to suppress informational
 messages about missing values in the output panel (default is \code{FALSE}).}
@@ -122,6 +156,17 @@ bivariate sorts, with the latter supporting dependent and independent
 sorting methods.
 }
 \details{
+Holding periods and skips are counted on the grid of dates in \code{data},
+which must therefore not have gaps (e.g., one row per stock-month in a
+monthly panel). With staggered rebalancing (\code{holding_period > 1} or
+\code{skip > 0}), the returned panel starts on the first date on which all
+\code{holding_period} cohorts are held.
+
+A portfolio's return on a date is \code{NA} when the portfolio holds fewer than
+\code{min_portfolio_size} stocks or when a constituent return is missing, because
+the equal- and value-weighted averages are taken over all assigned stocks
+without dropping \code{NA}s.
+
 The function checks for consistency in the provided arguments. For
 univariate sorts, a single sorting variable and a corresponding number of
 portfolios must be provided. For bivariate sorts, two sorting variables and
@@ -166,6 +211,15 @@ compute_portfolio_returns(
   breakpoint_options_secondary = breakpoint_options(n_portfolios = 3),
 )
 
+}
+\references{
+Jegadeesh, N., & Titman, S. (1993). Returns to buying winners and selling
+losers: Implications for stock market efficiency. \emph{Journal of Finance},
+48(1), 65-91. \doi{10.1111/j.1540-6261.1993.tb04702.x}
+
+Jensen, T. I., Kelly, B., & Pedersen, L. H. (2023). Is there a
+replication crisis in finance? \emph{Journal of Finance}, 78(5), 2465-2518.
+\doi{10.1111/jofi.13249}
 }
 \seealso{
 Other portfolio functions:

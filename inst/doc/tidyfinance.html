@@ -380,7 +380,10 @@ positive “excess” returns reflect a built-in drift in the generator, not
 a market risk premium). Treat the code as the lesson and the numbers as
 placeholders; to reproduce the published premium, swap
 <code>&quot;Pseudo Data&quot;</code> for <code>&quot;WRDS&quot;</code> (after a one-time
-<code>set_wrds_credentials()</code>) and rerun.</p>
+<code>set_wrds_credentials()</code>) and rerun. Besides the credentials,
+WRDS requires two-factor authentication (Duo) and acceptance of its
+terms of use; see the “WRDS account setup” section of
+<code>?get_wrds_connection</code>.</p>
 <div class="sourceCode" id="cb1"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb1-1"><a href="#cb1-1" tabindex="-1"></a><span class="fu">library</span>(tidyfinance)</span>
 <span id="cb1-2"><a href="#cb1-2" tabindex="-1"></a><span class="fu">library</span>(dplyr)</span>
 <span id="cb1-3"><a href="#cb1-3" tabindex="-1"></a><span class="fu">library</span>(tidyr)</span>
@@ -416,7 +419,7 @@ need to merge in accounting data later.</p>
 <span id="cb3-6"><a href="#cb3-6" tabindex="-1"></a>  <span class="at">add_ccm_links =</span> <span class="cn">TRUE</span></span>
 <span id="cb3-7"><a href="#cb3-7" tabindex="-1"></a>)</span>
 <span id="cb3-8"><a href="#cb3-8" tabindex="-1"></a>crsp_monthly</span>
-<span id="cb3-9"><a href="#cb3-9" tabindex="-1"></a><span class="co">#&gt; # A tibble: 636,000 × 15</span></span>
+<span id="cb3-9"><a href="#cb3-9" tabindex="-1"></a><span class="co">#&gt; # A tibble: 636,000 × 16</span></span>
 <span id="cb3-10"><a href="#cb3-10" tabindex="-1"></a><span class="co">#&gt;    permno date       calculation_date      ret shrout   prc primaryexch siccd</span></span>
 <span id="cb3-11"><a href="#cb3-11" tabindex="-1"></a><span class="co">#&gt;     &lt;int&gt; &lt;date&gt;     &lt;date&gt;              &lt;dbl&gt;  &lt;dbl&gt; &lt;dbl&gt; &lt;chr&gt;       &lt;int&gt;</span></span>
 <span id="cb3-12"><a href="#cb3-12" tabindex="-1"></a><span class="co">#&gt;  1      1 1972-01-01 1972-01-31       -0.0361  12887. 201.  Q            1284</span></span>
@@ -430,8 +433,9 @@ need to merge in accounting data later.</p>
 <span id="cb3-20"><a href="#cb3-20" tabindex="-1"></a><span class="co">#&gt;  9      1 1972-09-01 1972-09-30       -0.0371  27728. 366.  Q            1284</span></span>
 <span id="cb3-21"><a href="#cb3-21" tabindex="-1"></a><span class="co">#&gt; 10      1 1972-10-01 1972-10-31       -0.0859  11404.  66.9 Q            1284</span></span>
 <span id="cb3-22"><a href="#cb3-22" tabindex="-1"></a><span class="co">#&gt; # ℹ 635,990 more rows</span></span>
-<span id="cb3-23"><a href="#cb3-23" tabindex="-1"></a><span class="co">#&gt; # ℹ 7 more variables: listing_age &lt;int&gt;, mktcap &lt;dbl&gt;, mktcap_lag &lt;dbl&gt;,</span></span>
-<span id="cb3-24"><a href="#cb3-24" tabindex="-1"></a><span class="co">#&gt; #   exchange &lt;chr&gt;, industry &lt;chr&gt;, ret_excess &lt;dbl&gt;, gvkey &lt;chr&gt;</span></span></code></pre></div>
+<span id="cb3-23"><a href="#cb3-23" tabindex="-1"></a><span class="co">#&gt; # ℹ 8 more variables: listing_age &lt;int&gt;, mktcap &lt;dbl&gt;, mktcap_lag &lt;dbl&gt;,</span></span>
+<span id="cb3-24"><a href="#cb3-24" tabindex="-1"></a><span class="co">#&gt; #   prc_lag &lt;dbl&gt;, exchange &lt;chr&gt;, industry &lt;chr&gt;, ret_excess &lt;dbl&gt;,</span></span>
+<span id="cb3-25"><a href="#cb3-25" tabindex="-1"></a><span class="co">#&gt; #   gvkey &lt;chr&gt;</span></span></code></pre></div>
 <p>Each row is one stock-month, already cleaned: market capitalization
 (<code>mktcap</code>) and its one-month lag (<code>mktcap_lag</code>)
 for value weighting, a readable <code>exchange</code> label, the SIC
@@ -569,34 +573,33 @@ that was not yet public) creeps in if you are not careful: the
 accounting for fiscal year <span class="math inline">\(t\)</span> is not
 public the instant the year ends.</p>
 <p><code>join_lagged_values()</code> merges the annual signal onto the
-monthly panel through a configurable lag window. Setting
+monthly panel. Without further options it uses a lag window set by
+<code>min_lag</code> and <code>max_lag</code>. Setting
 <code>ff_adjustment = TRUE</code> applies the Fama and French (1993)
-timing convention: accounting data are assumed public roughly six months
-after the fiscal year-end and held for the following twelve months.
-Because the pseudo statements all carry a December fiscal year-end, the
-7-to-18-month window places each signal in the July-to-June holding
-period that the convention prescribes. The window is anchored on the
-statement date, so for real firms with other fiscal year-ends the exact
-calendar months shift accordingly.</p>
+timing convention instead: the accounting data of a fiscal year ending
+in calendar year <span class="math inline">\(t\)</span> are assumed
+public by the end of June of <span class="math inline">\(t+1\)</span>
+and are used from July of <span class="math inline">\(t+1\)</span>
+through June of <span class="math inline">\(t+2\)</span>. Every firm
+updates in July, whatever its fiscal year-end, so no lag window is
+needed.</p>
 <div class="sourceCode" id="cb7"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb7-1"><a href="#cb7-1" tabindex="-1"></a>sorting_data <span class="ot">&lt;-</span> crsp_monthly <span class="sc">|&gt;</span></span>
 <span id="cb7-2"><a href="#cb7-2" tabindex="-1"></a>  <span class="fu">join_lagged_values</span>(</span>
 <span id="cb7-3"><a href="#cb7-3" tabindex="-1"></a>    <span class="at">new_data =</span> sorting_variable_data,</span>
 <span id="cb7-4"><a href="#cb7-4" tabindex="-1"></a>    <span class="at">id_keys =</span> <span class="st">&quot;gvkey&quot;</span>,</span>
-<span id="cb7-5"><a href="#cb7-5" tabindex="-1"></a>    <span class="at">min_lag =</span> <span class="fu">months</span>(<span class="dv">7</span>),</span>
-<span id="cb7-6"><a href="#cb7-6" tabindex="-1"></a>    <span class="at">max_lag =</span> <span class="fu">months</span>(<span class="dv">18</span>),</span>
-<span id="cb7-7"><a href="#cb7-7" tabindex="-1"></a>    <span class="at">ff_adjustment =</span> <span class="cn">TRUE</span></span>
-<span id="cb7-8"><a href="#cb7-8" tabindex="-1"></a>  ) <span class="sc">|&gt;</span></span>
-<span id="cb7-9"><a href="#cb7-9" tabindex="-1"></a>  <span class="fu">select</span>(</span>
-<span id="cb7-10"><a href="#cb7-10" tabindex="-1"></a>    date,</span>
-<span id="cb7-11"><a href="#cb7-11" tabindex="-1"></a>    permno,</span>
-<span id="cb7-12"><a href="#cb7-12" tabindex="-1"></a>    exchange,</span>
-<span id="cb7-13"><a href="#cb7-13" tabindex="-1"></a>    siccd,</span>
-<span id="cb7-14"><a href="#cb7-14" tabindex="-1"></a>    ret_excess,</span>
-<span id="cb7-15"><a href="#cb7-15" tabindex="-1"></a>    mktcap_lag,</span>
-<span id="cb7-16"><a href="#cb7-16" tabindex="-1"></a>    asset_growth,</span>
-<span id="cb7-17"><a href="#cb7-17" tabindex="-1"></a>    ib</span>
-<span id="cb7-18"><a href="#cb7-18" tabindex="-1"></a>  ) <span class="sc">|&gt;</span></span>
-<span id="cb7-19"><a href="#cb7-19" tabindex="-1"></a>  <span class="fu">filter</span>(date <span class="sc">&gt;=</span> date_start <span class="sc">+</span> <span class="fu">months</span>(<span class="dv">12</span>) <span class="sc">+</span> <span class="fu">months</span>(<span class="dv">18</span>))</span></code></pre></div>
+<span id="cb7-5"><a href="#cb7-5" tabindex="-1"></a>    <span class="at">ff_adjustment =</span> <span class="cn">TRUE</span></span>
+<span id="cb7-6"><a href="#cb7-6" tabindex="-1"></a>  ) <span class="sc">|&gt;</span></span>
+<span id="cb7-7"><a href="#cb7-7" tabindex="-1"></a>  <span class="fu">select</span>(</span>
+<span id="cb7-8"><a href="#cb7-8" tabindex="-1"></a>    date,</span>
+<span id="cb7-9"><a href="#cb7-9" tabindex="-1"></a>    permno,</span>
+<span id="cb7-10"><a href="#cb7-10" tabindex="-1"></a>    exchange,</span>
+<span id="cb7-11"><a href="#cb7-11" tabindex="-1"></a>    siccd,</span>
+<span id="cb7-12"><a href="#cb7-12" tabindex="-1"></a>    ret_excess,</span>
+<span id="cb7-13"><a href="#cb7-13" tabindex="-1"></a>    mktcap_lag,</span>
+<span id="cb7-14"><a href="#cb7-14" tabindex="-1"></a>    asset_growth,</span>
+<span id="cb7-15"><a href="#cb7-15" tabindex="-1"></a>    ib</span>
+<span id="cb7-16"><a href="#cb7-16" tabindex="-1"></a>  ) <span class="sc">|&gt;</span></span>
+<span id="cb7-17"><a href="#cb7-17" tabindex="-1"></a>  <span class="fu">filter</span>(date <span class="sc">&gt;=</span> date_start <span class="sc">+</span> <span class="fu">months</span>(<span class="dv">12</span>) <span class="sc">+</span> <span class="fu">months</span>(<span class="dv">18</span>))</span></code></pre></div>
 <p>The final <code>filter()</code> drops the start of the sample, where
 the one-year growth calculation and the lag window leave the signal
 mechanically missing. What remains is a clean stock-month panel carrying
@@ -633,24 +636,25 @@ signal.</p>
 <span id="cb8-16"><a href="#cb8-16" tabindex="-1"></a><span class="co">#&gt; # A tibble: 3,030 × 5</span></span>
 <span id="cb8-17"><a href="#cb8-17" tabindex="-1"></a><span class="co">#&gt;    portfolio date       ret_excess_vw ret_excess_ew ret_excess_vw_capped</span></span>
 <span id="cb8-18"><a href="#cb8-18" tabindex="-1"></a><span class="co">#&gt;        &lt;int&gt; &lt;date&gt;             &lt;dbl&gt;         &lt;dbl&gt;                &lt;dbl&gt;</span></span>
-<span id="cb8-19"><a href="#cb8-19" tabindex="-1"></a><span class="co">#&gt;  1         1 1974-07-01       0.00440      0.00268              0.00329 </span></span>
-<span id="cb8-20"><a href="#cb8-20" tabindex="-1"></a><span class="co">#&gt;  2         1 1974-08-01       0.0144       0.0155               0.0183  </span></span>
-<span id="cb8-21"><a href="#cb8-21" tabindex="-1"></a><span class="co">#&gt;  3         1 1974-09-01       0.0127       0.0174               0.0122  </span></span>
-<span id="cb8-22"><a href="#cb8-22" tabindex="-1"></a><span class="co">#&gt;  4         1 1974-10-01       0.00393     -0.00804             -0.000116</span></span>
-<span id="cb8-23"><a href="#cb8-23" tabindex="-1"></a><span class="co">#&gt;  5         1 1974-11-01       0.00896      0.00957              0.0118  </span></span>
-<span id="cb8-24"><a href="#cb8-24" tabindex="-1"></a><span class="co">#&gt;  6         1 1974-12-01       0.00973      0.00277              0.00876 </span></span>
-<span id="cb8-25"><a href="#cb8-25" tabindex="-1"></a><span class="co">#&gt;  7         1 1975-01-01       0.00745      0.0136               0.00862 </span></span>
-<span id="cb8-26"><a href="#cb8-26" tabindex="-1"></a><span class="co">#&gt;  8         1 1975-02-01       0.00381     -0.000778             0.00609 </span></span>
-<span id="cb8-27"><a href="#cb8-27" tabindex="-1"></a><span class="co">#&gt;  9         1 1975-03-01       0.00760      0.0111               0.00828 </span></span>
-<span id="cb8-28"><a href="#cb8-28" tabindex="-1"></a><span class="co">#&gt; 10         1 1975-04-01      -0.00240     -0.00264             -0.00322 </span></span>
+<span id="cb8-19"><a href="#cb8-19" tabindex="-1"></a><span class="co">#&gt;  1         1 1974-07-01       0.00440      0.00268              0.00304 </span></span>
+<span id="cb8-20"><a href="#cb8-20" tabindex="-1"></a><span class="co">#&gt;  2         1 1974-08-01       0.0144       0.0155               0.0178  </span></span>
+<span id="cb8-21"><a href="#cb8-21" tabindex="-1"></a><span class="co">#&gt;  3         1 1974-09-01       0.0127       0.0174               0.0123  </span></span>
+<span id="cb8-22"><a href="#cb8-22" tabindex="-1"></a><span class="co">#&gt;  4         1 1974-10-01       0.00393     -0.00804             -0.000101</span></span>
+<span id="cb8-23"><a href="#cb8-23" tabindex="-1"></a><span class="co">#&gt;  5         1 1974-11-01       0.00896      0.00957              0.0119  </span></span>
+<span id="cb8-24"><a href="#cb8-24" tabindex="-1"></a><span class="co">#&gt;  6         1 1974-12-01       0.00973      0.00277              0.00881 </span></span>
+<span id="cb8-25"><a href="#cb8-25" tabindex="-1"></a><span class="co">#&gt;  7         1 1975-01-01       0.00745      0.0136               0.00849 </span></span>
+<span id="cb8-26"><a href="#cb8-26" tabindex="-1"></a><span class="co">#&gt;  8         1 1975-02-01       0.00381     -0.000778             0.00573 </span></span>
+<span id="cb8-27"><a href="#cb8-27" tabindex="-1"></a><span class="co">#&gt;  9         1 1975-03-01       0.00760      0.0111               0.00829 </span></span>
+<span id="cb8-28"><a href="#cb8-28" tabindex="-1"></a><span class="co">#&gt; 10         1 1975-04-01      -0.00240     -0.00264             -0.00323 </span></span>
 <span id="cb8-29"><a href="#cb8-29" tabindex="-1"></a><span class="co">#&gt; # ℹ 3,020 more rows</span></span></code></pre></div>
 <p>This baseline call named only two things; everything else came from a
 documented default. That is the point: a default call reproduces
 standard practice, and every construction choice that papers usually
-leave implicit — an 80th-percentile cap for the capped value-weighted
-return, no minimum portfolio size, the standard CRSP/Compustat column
-names — is here an argument you can see and change. The output reports
-three weighting schemes per portfolio-month: value-weighted
+leave implicit — a cap at the 80th percentile of NYSE market
+capitalization for the capped value-weighted return (Jensen, Kelly, and
+Pedersen 2023), no minimum portfolio size, the standard CRSP/Compustat
+column names — is here an argument you can see and change. The output
+reports three weighting schemes per portfolio-month: value-weighted
 (<code>ret_excess_vw</code>), equal-weighted
 (<code>ret_excess_ew</code>), and capped value-weighted
 (<code>ret_excess_vw_capped</code>).</p>
@@ -775,6 +779,14 @@ then sorting on asset growth within each bucket.</p>
 <span id="cb11-25"><a href="#cb11-25" tabindex="-1"></a>  <span class="at">quiet =</span> <span class="cn">TRUE</span></span>
 <span id="cb11-26"><a href="#cb11-26" tabindex="-1"></a>) <span class="sc">|&gt;</span></span>
 <span id="cb11-27"><a href="#cb11-27" tabindex="-1"></a>  <span class="fu">compute_long_short_returns</span>(<span class="at">direction =</span> <span class="st">&quot;bottom_minus_top&quot;</span>)</span></code></pre></div>
+<p>Because the portfolios are rebalanced in July, the screens are
+evaluated in July only: a firm whose earnings turn negative later in the
+year stays in its portfolio until the next rebalancing, so no
+holding-month return is dropped based on information from that month.
+This is the default (<code>filter_options(timing = &quot;formation&quot;)</code>).
+Setting <code>timing = &quot;every_period&quot;</code> applies the screens in
+every month instead and warns that the factor returns can then contain
+look-ahead bias.</p>
 <p>Moving from a univariate to a size-controlled bivariate sort was a
 one-word change to <code>sorting_method</code>; the surrounding pipeline
 is identical. That is the point of exposing construction choices as
@@ -782,6 +794,49 @@ arguments. The lower-level building blocks
 (<code>compute_breakpoints()</code>, <code>assign_portfolio()</code>,
 <code>compute_portfolio_returns()</code>) remain available when you need
 finer control over one stage.</p>
+<p>Some factors are built with <em>staggered</em> rebalancing instead:
+portfolios are formed every month and each cohort is held for several
+months, so that several overlapping cohorts are held at any time.
+Jegadeesh and Titman (1993) build momentum this way. Their six-month
+strategy sorts stocks on the past six-month return and holds each cohort
+for six months; <code>holding_period = 6</code> averages the six cohorts
+held in each month, and <code>skip</code> delays the first holding
+month.</p>
+<div class="sourceCode" id="cb12"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb12-1"><a href="#cb12-1" tabindex="-1"></a>momentum_data <span class="ot">&lt;-</span> crsp_monthly <span class="sc">|&gt;</span></span>
+<span id="cb12-2"><a href="#cb12-2" tabindex="-1"></a>  <span class="fu">arrange</span>(permno, date) <span class="sc">|&gt;</span></span>
+<span id="cb12-3"><a href="#cb12-3" tabindex="-1"></a>  <span class="fu">group_by</span>(permno) <span class="sc">|&gt;</span></span>
+<span id="cb12-4"><a href="#cb12-4" tabindex="-1"></a>  <span class="fu">mutate</span>(</span>
+<span id="cb12-5"><a href="#cb12-5" tabindex="-1"></a>    <span class="at">momentum =</span> slider<span class="sc">::</span><span class="fu">slide_index_dbl</span>(</span>
+<span id="cb12-6"><a href="#cb12-6" tabindex="-1"></a>      ret,</span>
+<span id="cb12-7"><a href="#cb12-7" tabindex="-1"></a>      date,</span>
+<span id="cb12-8"><a href="#cb12-8" tabindex="-1"></a>      \(x) <span class="cf">if</span> (<span class="fu">length</span>(x) <span class="sc">==</span> <span class="dv">6</span>) <span class="fu">prod</span>(<span class="dv">1</span> <span class="sc">+</span> x) <span class="sc">-</span> <span class="dv">1</span> <span class="cf">else</span> <span class="cn">NA_real_</span>,</span>
+<span id="cb12-9"><a href="#cb12-9" tabindex="-1"></a>      <span class="at">.before =</span> <span class="fu">months</span>(<span class="dv">5</span>)</span>
+<span id="cb12-10"><a href="#cb12-10" tabindex="-1"></a>    )</span>
+<span id="cb12-11"><a href="#cb12-11" tabindex="-1"></a>  ) <span class="sc">|&gt;</span></span>
+<span id="cb12-12"><a href="#cb12-12" tabindex="-1"></a>  <span class="fu">ungroup</span>() <span class="sc">|&gt;</span></span>
+<span id="cb12-13"><a href="#cb12-13" tabindex="-1"></a>  <span class="fu">add_lagged_columns</span>(<span class="at">cols =</span> <span class="st">&quot;momentum&quot;</span>, <span class="at">lag =</span> <span class="fu">months</span>(<span class="dv">1</span>), <span class="at">by =</span> <span class="st">&quot;permno&quot;</span>)</span>
+<span id="cb12-14"><a href="#cb12-14" tabindex="-1"></a></span>
+<span id="cb12-15"><a href="#cb12-15" tabindex="-1"></a>momentum_returns <span class="ot">&lt;-</span> <span class="fu">implement_portfolio_sort</span>(</span>
+<span id="cb12-16"><a href="#cb12-16" tabindex="-1"></a>  <span class="at">data =</span> momentum_data,</span>
+<span id="cb12-17"><a href="#cb12-17" tabindex="-1"></a>  <span class="at">sorting_variables =</span> <span class="st">&quot;momentum_lag&quot;</span>,</span>
+<span id="cb12-18"><a href="#cb12-18" tabindex="-1"></a>  <span class="at">sorting_method =</span> <span class="st">&quot;univariate&quot;</span>,</span>
+<span id="cb12-19"><a href="#cb12-19" tabindex="-1"></a>  <span class="at">holding_period =</span> <span class="dv">6</span>,</span>
+<span id="cb12-20"><a href="#cb12-20" tabindex="-1"></a>  <span class="at">portfolio_sort_options =</span> <span class="fu">portfolio_sort_options</span>(</span>
+<span id="cb12-21"><a href="#cb12-21" tabindex="-1"></a>    <span class="at">breakpoint_options_main =</span> <span class="fu">breakpoint_options</span>(<span class="at">n_portfolios =</span> <span class="dv">10</span>)</span>
+<span id="cb12-22"><a href="#cb12-22" tabindex="-1"></a>  ),</span>
+<span id="cb12-23"><a href="#cb12-23" tabindex="-1"></a>  <span class="at">quiet =</span> <span class="cn">TRUE</span></span>
+<span id="cb12-24"><a href="#cb12-24" tabindex="-1"></a>) <span class="sc">|&gt;</span></span>
+<span id="cb12-25"><a href="#cb12-25" tabindex="-1"></a>  <span class="fu">compute_long_short_returns</span>(<span class="at">direction =</span> <span class="st">&quot;top_minus_bottom&quot;</span>)</span></code></pre></div>
+<p>Both steps work on calendar months rather than rows, so gaps in a
+stock’s history cannot shift the signal: the six-month window is indexed
+by <code>date</code> and requires six monthly returns, and
+<code>add_lagged_columns()</code> attaches the value of exactly one
+month earlier by shifting dates and joining, so a stock without a return
+in the previous month gets <code>NA</code> instead of an older value.
+The signal of month <span class="math inline">\(t\)</span> therefore
+uses returns up to month <span class="math inline">\(t-1\)</span> only,
+and each cohort is formed with information available at the start of the
+month in which it is first held.</p>
 </div>
 <div id="step-6-run-an-asset-pricing-test" class="section level2">
 <h2>Step 6: Run an asset-pricing test</h2>
@@ -794,27 +849,27 @@ risk premium with Newey-West standard errors (Newey and West 1987).
 formula.</p>
 <p>The signal is already winsorized from Step 2, so we only add log
 market capitalization as a size control.</p>
-<div class="sourceCode" id="cb12"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb12-1"><a href="#cb12-1" tabindex="-1"></a>fm_data <span class="ot">&lt;-</span> sorting_data <span class="sc">|&gt;</span></span>
-<span id="cb12-2"><a href="#cb12-2" tabindex="-1"></a>  <span class="fu">drop_na</span>(asset_growth, mktcap_lag, ret_excess) <span class="sc">|&gt;</span></span>
-<span id="cb12-3"><a href="#cb12-3" tabindex="-1"></a>  <span class="fu">mutate</span>(<span class="at">log_mktcap =</span> <span class="fu">log</span>(mktcap_lag))</span>
-<span id="cb12-4"><a href="#cb12-4" tabindex="-1"></a></span>
-<span id="cb12-5"><a href="#cb12-5" tabindex="-1"></a>fm_results <span class="ot">&lt;-</span> <span class="fu">estimate_fama_macbeth</span>(</span>
-<span id="cb12-6"><a href="#cb12-6" tabindex="-1"></a>  <span class="at">data =</span> fm_data,</span>
-<span id="cb12-7"><a href="#cb12-7" tabindex="-1"></a>  <span class="at">model =</span> <span class="st">&quot;ret_excess ~ asset_growth + log_mktcap&quot;</span></span>
-<span id="cb12-8"><a href="#cb12-8" tabindex="-1"></a>)</span>
-<span id="cb12-9"><a href="#cb12-9" tabindex="-1"></a></span>
-<span id="cb12-10"><a href="#cb12-10" tabindex="-1"></a>fm_results <span class="sc">|&gt;</span></span>
-<span id="cb12-11"><a href="#cb12-11" tabindex="-1"></a>  knitr<span class="sc">::</span><span class="fu">kable</span>(</span>
-<span id="cb12-12"><a href="#cb12-12" tabindex="-1"></a>    <span class="at">digits =</span> <span class="dv">4</span>,</span>
-<span id="cb12-13"><a href="#cb12-13" tabindex="-1"></a>    <span class="at">caption =</span> <span class="fu">paste</span>(</span>
-<span id="cb12-14"><a href="#cb12-14" tabindex="-1"></a>      <span class="st">&quot;Fama-MacBeth regression of monthly excess returns on lagged asset&quot;</span>,</span>
-<span id="cb12-15"><a href="#cb12-15" tabindex="-1"></a>      <span class="st">&quot;growth and log market cap. On real data the asset growth slope is&quot;</span>,</span>
-<span id="cb12-16"><a href="#cb12-16" tabindex="-1"></a>      <span class="st">&quot;negative and significant; on pseudo data it is indistinguishable&quot;</span>,</span>
-<span id="cb12-17"><a href="#cb12-17" tabindex="-1"></a>      <span class="st">&quot;from zero. The large, &#39;significant&#39; intercept is a mechanical&quot;</span>,</span>
-<span id="cb12-18"><a href="#cb12-18" tabindex="-1"></a>      <span class="st">&quot;artifact of the simulated returns&#39; built-in positive drift, not an&quot;</span>,</span>
-<span id="cb12-19"><a href="#cb12-19" tabindex="-1"></a>      <span class="st">&quot;alpha.&quot;</span></span>
-<span id="cb12-20"><a href="#cb12-20" tabindex="-1"></a>    )</span>
-<span id="cb12-21"><a href="#cb12-21" tabindex="-1"></a>  )</span></code></pre></div>
+<div class="sourceCode" id="cb13"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb13-1"><a href="#cb13-1" tabindex="-1"></a>fm_data <span class="ot">&lt;-</span> sorting_data <span class="sc">|&gt;</span></span>
+<span id="cb13-2"><a href="#cb13-2" tabindex="-1"></a>  <span class="fu">drop_na</span>(asset_growth, mktcap_lag, ret_excess) <span class="sc">|&gt;</span></span>
+<span id="cb13-3"><a href="#cb13-3" tabindex="-1"></a>  <span class="fu">mutate</span>(<span class="at">log_mktcap =</span> <span class="fu">log</span>(mktcap_lag))</span>
+<span id="cb13-4"><a href="#cb13-4" tabindex="-1"></a></span>
+<span id="cb13-5"><a href="#cb13-5" tabindex="-1"></a>fm_results <span class="ot">&lt;-</span> <span class="fu">estimate_fama_macbeth</span>(</span>
+<span id="cb13-6"><a href="#cb13-6" tabindex="-1"></a>  <span class="at">data =</span> fm_data,</span>
+<span id="cb13-7"><a href="#cb13-7" tabindex="-1"></a>  <span class="at">model =</span> <span class="st">&quot;ret_excess ~ asset_growth + log_mktcap&quot;</span></span>
+<span id="cb13-8"><a href="#cb13-8" tabindex="-1"></a>)</span>
+<span id="cb13-9"><a href="#cb13-9" tabindex="-1"></a></span>
+<span id="cb13-10"><a href="#cb13-10" tabindex="-1"></a>fm_results <span class="sc">|&gt;</span></span>
+<span id="cb13-11"><a href="#cb13-11" tabindex="-1"></a>  knitr<span class="sc">::</span><span class="fu">kable</span>(</span>
+<span id="cb13-12"><a href="#cb13-12" tabindex="-1"></a>    <span class="at">digits =</span> <span class="dv">4</span>,</span>
+<span id="cb13-13"><a href="#cb13-13" tabindex="-1"></a>    <span class="at">caption =</span> <span class="fu">paste</span>(</span>
+<span id="cb13-14"><a href="#cb13-14" tabindex="-1"></a>      <span class="st">&quot;Fama-MacBeth regression of monthly excess returns on lagged asset&quot;</span>,</span>
+<span id="cb13-15"><a href="#cb13-15" tabindex="-1"></a>      <span class="st">&quot;growth and log market cap. On real data the asset growth slope is&quot;</span>,</span>
+<span id="cb13-16"><a href="#cb13-16" tabindex="-1"></a>      <span class="st">&quot;negative and significant; on pseudo data it is indistinguishable&quot;</span>,</span>
+<span id="cb13-17"><a href="#cb13-17" tabindex="-1"></a>      <span class="st">&quot;from zero. The large, &#39;significant&#39; intercept is a mechanical&quot;</span>,</span>
+<span id="cb13-18"><a href="#cb13-18" tabindex="-1"></a>      <span class="st">&quot;artifact of the simulated returns&#39; built-in positive drift, not an&quot;</span>,</span>
+<span id="cb13-19"><a href="#cb13-19" tabindex="-1"></a>      <span class="st">&quot;alpha.&quot;</span></span>
+<span id="cb13-20"><a href="#cb13-20" tabindex="-1"></a>    )</span>
+<span id="cb13-21"><a href="#cb13-21" tabindex="-1"></a>  )</span></code></pre></div>
 <table>
 <caption>Fama-MacBeth regression of monthly excess returns on lagged
 asset growth and log market cap. On real data the asset growth slope is
@@ -863,6 +918,56 @@ return. Switching the standard-error treatment
 (<code>vcov = &quot;iid&quot;</code>) or adding a regressor is a one-argument
 change.</p>
 </div>
+<div id="construction-conventions" class="section level2">
+<h2>Construction conventions</h2>
+<p>A few conventions run through the whole pipeline. The defaults follow
+standard practice, but it helps to know them—especially when you bring
+your own data or read the results closely.</p>
+<ul>
+<li><strong>Dates are the first of the month.</strong> Every monthly
+panel from <code>download_data()</code> is dated the first calendar day
+of the month, and the month- and year-based lags of
+<code>add_lagged_columns()</code> and <code>join_lagged_values()</code>
+assume this. On a date that falls on another day, a monthly lag can
+return <code>NA</code> or a value from the wrong month; floor such dates
+with <code>lubridate::floor_date(date, &quot;month&quot;)</code> first.</li>
+<li><strong>Lag the signal before you sort.</strong> A sort pairs a
+stock’s sorting variable with the return in the <em>same</em> row, so
+the signal must already be lagged—as in Steps 2 and 3, where
+<code>add_lagged_columns()</code> and <code>join_lagged_values()</code>
+shift the signal back before it meets the return. Sorting on a
+contemporaneous signal looks ahead, and nothing downstream re-checks the
+timing for you.</li>
+<li><strong>Breakpoints are formed each period, and ties go up.</strong>
+<code>compute_breakpoints()</code> uses the cross-section available at
+formation, and a stock whose sorting value sits exactly on a breakpoint
+joins the portfolio <em>above</em> it. Breakpoints are taken over all
+stocks unless <code>breakpoints_exchanges</code> restricts them (the
+usual choice is <code>&quot;NYSE&quot;</code>).</li>
+<li><strong>Weighting.</strong> Value weights use the lagged market
+capitalization (<code>mktcap_lag</code>). Capped value weights
+additionally cap each stock at the <code>cap_weight</code> percentile
+(the 80th by default) of NYSE stocks on each date, following Jensen,
+Kelly, and Pedersen (2023).</li>
+<li><strong>Missing values.</strong> A portfolio’s return on a date is
+<code>NA</code> if a constituent’s return is missing or if the portfolio
+holds fewer than <code>min_portfolio_size</code> stocks. The sample
+screens of <code>filter_options()</code> drop observations whose screen
+value is missing. With annual rebalancing they apply in the formation
+month only (<code>timing = &quot;formation&quot;</code>), so a stock that passes
+at formation keeps its returns for the holding year.</li>
+<li><strong>Data conventions worth knowing.</strong> Excess returns
+subtract a risk-free rate spliced from the three-month Treasury bill
+(before 2001) and the four-week bill (afterwards), so its level steps at
+the splice. Book equity follows the standard Fama–French definition and
+adds back deferred taxes. The CRSP 2.0 (CIZ) download is the default and
+already includes delisting returns. Downloads are not sorted, so sort
+before any step that depends on row order
+(<code>estimate_fama_macbeth()</code> does this internally). The pseudo
+data match the real panel’s columns, types, and missingness but not its
+economic relations, so any premium computed on them is noise.</li>
+</ul>
+</div>
 <div id="where-to-go-next" class="section level2">
 <h2>Where to go next</h2>
 <p>You have now run the complete <code>tidyfinance</code> workflow:
@@ -892,6 +997,12 @@ Economics</em> 33 (1): 3–56.</p>
 <p>Fama, Eugene F., and James D. MacBeth. 1973. “Risk, Return, and
 Equilibrium: Empirical Tests.” <em>Journal of Political Economy</em> 81
 (3): 607–636.</p>
+<p>Jegadeesh, Narasimhan, and Sheridan Titman. 1993. “Returns to Buying
+Winners and Selling Losers: Implications for Stock Market Efficiency.”
+<em>The Journal of Finance</em> 48 (1): 65–91.</p>
+<p>Jensen, Theis Ingerslev, Bryan Kelly, and Lasse Heje Pedersen. 2023.
+“Is There a Replication Crisis in Finance?” <em>The Journal of
+Finance</em> 78 (5): 2465–2518.</p>
 <p>Newey, Whitney K., and Kenneth D. West. 1987. “A Simple, Positive
 Semi-Definite, Heteroskedasticity and Autocorrelation Consistent
 Covariance Matrix.” <em>Econometrica</em> 55 (3): 703–708.</p>

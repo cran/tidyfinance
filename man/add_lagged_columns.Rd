@@ -7,7 +7,7 @@
 add_lagged_columns(
   data,
   cols,
-  lag,
+  lag = NULL,
   max_lag = lag,
   by = NULL,
   drop_na = FALSE,
@@ -19,10 +19,12 @@ add_lagged_columns(
 \item{data}{A data frame containing the variables to lag.}
 
 \item{cols}{A character vector specifying the names of the columns to be
-lagged. Each column produces a new column suffixed with \verb{_lag}.}
+lagged. Each column produces a new column suffixed with \verb{_lag}, which must
+not already exist in \code{data}.}
 
 \item{lag}{An integer or a \code{lubridate::periods()} object, e.g.,
-\code{months(1)}, specifying the minimum lag (inclusive) to apply.}
+\code{months(1)}, specifying the minimum lag (inclusive) to apply. Required
+unless \code{ff_adjustment = TRUE}.}
 
 \item{max_lag}{An integer or a \code{lubridate::periods()} object specifying
 the maximum lag (inclusive) to apply. Defaults to \code{lag} (exact lag).}
@@ -35,10 +37,14 @@ Defaults to \code{NULL}.}
 columns are excluded before matching, so the lookup skips over missing
 observations. Applied independently per column. Defaults to \code{FALSE}.}
 
-\item{ff_adjustment}{A logical value. If \code{TRUE}, only the last observation
-per year (within each group defined by \code{by}) is retained as a source for
-lagged values, following Fama-French conventions for annual accounting
-data. Defaults to \code{FALSE}.}
+\item{ff_adjustment}{A logical value. If \code{TRUE}, applies the Fama and
+French (1993) timing convention for annual accounting data: the last
+observation per calendar year (within each group defined by \code{by}) is used
+from July of the following year through June of the year after that,
+whatever the month of the fiscal year-end. \code{lag} and \code{max_lag} are
+ignored. Combine with \code{drop_na = TRUE} when \code{data} is a monthly panel in
+which the accounting columns are only filled at fiscal year-ends.
+Defaults to \code{FALSE}.}
 
 \item{data_options}{A list of class \code{tidyfinance_data_options} (created via
 \code{\link[=data_options]{data_options()}}) specifying column name mappings. The \code{date} element is
@@ -62,6 +68,14 @@ within the window \verb{[date - max_lag, date - lag]} is selected.
 
 The combination of \code{by} and date columns must be unique in \code{data}. If \code{by}
 is \code{NULL}, dates alone must be unique.
+
+For lags expressed in whole months or years (for example \code{months(1)} or
+\code{years(1)}), the dates should be the first of the month, as returned by the
+\code{download_data()} functions. On other days of the month, month arithmetic
+such as \code{date - months(1)} can return \code{NA} (e.g., 31 January minus one
+month) or a value from the wrong month; floor the dates with
+\code{lubridate::floor_date(date, "month")} beforehand. This does not apply to
+\code{ff_adjustment = TRUE}, which works on calendar years.
 }
 \examples{
 set.seed(42)

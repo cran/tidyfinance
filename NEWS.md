@@ -1,3 +1,190 @@
+# tidyfinance 1.0.0
+
+## Breaking changes
+
+- `download_data_fred()` and `download_data("FRED", ...)` now return the
+  columns `date`, `series`, `value` (identifiers first), as py-tidyfinance
+  does, instead of `date`, `value`, `series` (#346).
+- `compute_rolling_value()` now returns one value per row of `data`, as
+  documented: every row gets the value of its period's window. Before, it
+  returned one value per period, so it could not be used in `mutate()` when a
+  period held more than one row, e.g. with `period = "quarter"` on monthly
+  data (#348).
+- `download_data("Goyal-Welch", ...)` now computes `rp_div` as the future log
+  market return minus the log risk-free rate, `log(1 + Rfree)`, as in the book.
+  Before, it subtracted the simple risk-free rate (#350).
+- The capped value-weighted returns of `compute_portfolio_returns()` and
+  `implement_portfolio_sort()` (`ret_excess_vw_capped`) now cap market
+  capitalization at the `cap_weight` percentile of NYSE stocks on each date,
+  following Jensen, Kelly, and Pedersen (2023), instead of the percentile of
+  all stocks. The new `cap_weight_exchanges` argument selects the exchanges;
+  `cap_weight_exchanges = NULL` restores the previous behaviour. Without an
+  exchange column, or on dates without NYSE stocks, the cap falls back to all
+  stocks with a message (#319).
+- In dependent bivariate sorts, `breakpoints_min_size_threshold` of the main
+  breakpoints is now applied with one minimum market cap per date, computed
+  from the full cross-section, instead of a separate one within each secondary
+  portfolio. Before, e.g., excluding the smallest 20% of NYSE stocks from the
+  asset-growth breakpoints within size halves excluded the smallest 20% of
+  each half (#319).
+- With annual rebalancing (`rebalancing_month`), `implement_portfolio_sort()`
+  and `filter_sorting_data()` now apply the screens of `filter_options()` in
+  the formation month only and keep every stock that passes them for the whole
+  holding period (ex-ante screens). Before, the screens were applied in every
+  month, so a stock that, e.g., fell below the price screen after formation
+  lost its holding-month returns, which can bias factor returns. The previous
+  behaviour is available with `filter_options(timing = "every_period")` and
+  issues a warning. `filter_sorting_data()` gains a `rebalancing_month`
+  argument (#321).
+- The default price column of `data_options()` is now `prc_lag`, the nominal
+  price at the end of the previous month, instead of `prc_adj`, which the
+  default CRSP v2 download does not return, so the `min_stock_price` screen
+  failed on downloaded data. `download_data("WRDS", "crsp_monthly")` (v1 and
+  v2) and the pseudo CRSP data now return `prc_lag` (#321).
+- `list_supported_types()` is now deprecated instead of soft-deprecated, so it
+  warns on every call, not only when called from the global environment. The
+  documentation of the machine-readable domain names of `download_data()`
+  (e.g. `"famafrench"`, `"wrds"`) now calls them deprecated, as they already
+  warned.
+
+## Bug fixes
+
+- `download_data("Fama-French", ...)` now parses all eight breakpoints
+  datasets. Before, all but `ME Breakpoints` returned an empty tibble, and
+  `ME Breakpoints` had the generic column names `v2`-`v22`. The columns are now
+  named `date`, `count` (or `<=0` and `>0`), and the percentile bins `0-5`,
+  ..., `95-100`, as in py-tidyfinance. Annual breakpoints are dated at the end
+  of the year (#347).
+- `list_tidy_finance_chapters()` and `open_tidy_finance_website()` now follow
+  the new website, which serves the chapters at
+  `https://www.tidy-finance.org/chapters/` (#349).
+- `compute_portfolio_returns()` and `implement_portfolio_sort()` now return
+  the complete panel ordered by portfolio and date. Before, dates were ordered
+  by their first appearance in `data`, so the row order depended on how the
+  input was sorted (#344).
+- `add_lagged_columns()` now aborts when a `<col>_lag` column already exists
+  in `data`. Before, it warned that it overwrites the column but returned
+  `.x`/`.y` columns (exact lag) or failed with a cryptic error (lag window)
+  (#342).
+- `estimate_model(output = "tstats")` now names the t-statistic column
+  `intercept` for an intercept-only model, instead of leaving it unnamed, so
+  `$intercept` works as it does for models with regressors.
+- `estimate_model()` no longer fails for a single-column data frame (for
+  example `estimate_model(data.frame(y = 1:5), "y ~ 1")`); row subsetting
+  previously dropped the one column to a vector before `lm()`.
+- `compute_long_short_returns()` now reads the portfolio return columns
+  (`ret_excess_vw`, `ret_excess_ew`, `ret_excess_vw_capped`) that
+  `compute_portfolio_returns()` produces, so the same custom `data_options`
+  (for example a renamed `ret_excess` column) can be passed to both functions;
+  previously `compute_long_short_returns()` failed with a cryptic tidyr error.
+  Data without any of these columns now raises an informative error.
+- `compute_long_short_returns()` now validates `direction`, which must be
+  `"top_minus_bottom"` or `"bottom_minus_top"`; a misspelled value previously
+  defaulted silently to top minus bottom.
+- `filter_options()`, `breakpoint_options()`, and `data_options()` now warn
+  when an argument passed through `...` is within one edit of a known option
+  name (for example `exclude_finacials`), which usually signals a typo; the
+  argument is still kept, so genuine custom options keep working.
+- The messages of `compute_portfolio_returns()` for an empty panel and for
+  missing portfolio returns now name the actual cause (a missing sorting
+  value, no assigned stocks, a cross-section below `min_portfolio_size`, or a
+  missing constituent return) instead of always citing "insufficient
+  observations".
+- The help page of `trim()` now states that the function sets the extreme
+  values to `NA` and keeps the length of `x`; it previously said the vector
+  gets shorter.
+- The help pages of `add_lagged_columns()` and `join_lagged_values()` now
+  state that month- and year-based lags require first-of-month dates (as
+  returned by `download_data()`) and how to floor other dates.
+- `download_data_wrds_crsp()` with `version = "v2"` (the default) now keeps the
+  month and the day that carry a stock's delisting return (#320). CIZ includes
+  the delisting return in `mthret` and `dlyret`, but `stksecurityinfohist`
+  holds no active record after a stock's last trading day, so the common-stock
+  filters were evaluated at month end (or on the delisting day) and dropped
+  these observations. Their security information is now looked up on the last
+  trading day (`securityenddt`). On CRSP data for 1960-2025, the fix restores
+  19,858 stock-months with an average return of -6.9%, and the share of
+  delistings with a delisting return whose month is in the data rises from 13%
+  to over 99%.
+- `ff_adjustment = TRUE` in `join_lagged_values()` and `add_lagged_columns()`
+  now implements the Fama and French (1993) timing: the value of a fiscal year
+  ending in calendar year t is used from July of t + 1 through June of t + 2,
+  for every fiscal year-end. Before, it kept the last observation per year and
+  then applied the `min_lag`/`max_lag` window from the fiscal year-end, so a
+  firm with a June fiscal year-end updated in January instead of July. The lag
+  arguments are now optional and ignored with `ff_adjustment = TRUE` (#323).
+- `add_lagged_columns(ff_adjustment = TRUE)` no longer fails when `by` is set.
+- `get_wrds_connection()`, and thus every WRDS download, now explains a failed
+  connection: it lists the likely causes (wrong credentials, missing
+  two-factor authentication, terms of use not accepted) and keeps the
+  original error as the cause (#325).
+- `estimate_fama_macbeth()` with `vcov = "iid"` no longer multiplies the
+  t-statistic by the square root of the number of periods a second time. The
+  standard error of the mean already accounts for it, so the t-statistics were
+  inflated by a factor of sqrt(T) (#322).
+- `download_data_osap()` and `download_data("Open Source Asset Pricing")`
+  no longer parse the HTML page that Google Drive returns instead of the data,
+  e.g., when the download quota of the file is exceeded. They now return an
+  empty tibble and say why, instead of a tibble whose column names are
+  fragments of the page.
+- `download_data_osap()` downloads the October 2025 release (v2.0.0) of the
+  long-short returns by default instead of the August 2024 release (v1.4.0).
+
+## New features
+
+- `download_data("Tidy Finance", ...)` gains two datasets of the factor
+  library. `"factor_library_costs"` downloads the turnover, the trading cost,
+  and the microcap share of each portfolio from January 1994, with the same
+  filters and `ids` as `"factor_library"` and the grid joined in the same way.
+  `"factor_library_persistence"` downloads how up to date each sorting
+  variable is under each lag and rebalancing frequency, optionally for some
+  `sorting_variable`s only.
+- The factor library downloads can be pinned to a release. `revision` selects
+  the commit of the Hugging Face dataset `tidy-finance/factor-library`, which
+  holds the returns and the costs, and `grid_revision` the commit of
+  `tidy-finance/factor-library-grid`, which holds the grid and the
+  persistence. Both default to `"main"`. `download_factor_library_ids()` and
+  `download_factor_library_grid()` gain the same arguments, and the grid is
+  cached once per revision. `download_data("Tidy Finance",
+  "factor_library_grid")` now also passes `refresh` on.
+- The factor library downloads up to 16 files at once and 8 per second on
+  average, also across calls, which keeps it below the limit of Hugging Face
+  for anonymous users of 3,000 files per five minutes. When Hugging Face
+  still refuses a file with HTTP 429, the download waits until the limit
+  resets and tries again, twice at most, before it fails with a message that
+  explains the limit. A revision that the dataset does not have now fails
+  with a clear message. httr2 1.1.1 or later is required.
+- `compute_portfolio_returns()` and `implement_portfolio_sort()` gain
+  `holding_period` and `skip` for staggered rebalancing (#324): portfolios are
+  formed every period, each cohort is held for `holding_period` periods
+  starting `skip` periods after formation, and a portfolio's return is the
+  equal-weighted average of the overlapping cohorts held in a period, as in
+  Jegadeesh and Titman (1993). Held stocks stay in their cohort for the whole
+  holding period, and in `implement_portfolio_sort()` the screens of
+  `filter_options()` only decide which stocks enter a new cohort. The
+  vignette shows a six-month momentum strategy.
+- WRDS downloads report their progress (#326). `get_wrds_connection()` says
+  when it connects (with a reminder to approve the Duo request) and when the
+  connection succeeds. CRSP monthly, Compustat, CCM links, FISD, and TRACE
+  downloads show a step that ends with the elapsed time; daily CRSP keeps its
+  batch progress bar. `get_wrds_connection()` and all `download_data_wrds_*()`
+  functions gain `quiet = FALSE` to suppress these messages, which can also be
+  passed through `download_data()`. `download_data("Pseudo Data", ...)`
+  accepts `quiet` too and then omits its notice, so the same call works for
+  both domains.
+- The help pages of `get_wrds_connection()` and `set_wrds_credentials()`, the
+  README, and the vignette document what a WRDS account needs before the first
+  connection: two-factor authentication (Duo) and acceptance of the WRDS terms
+  of use (#325).
+- Added `download_data_damodaran()` and the `"Damodaran"` domain for
+  `download_data()`, which download the cost of capital (WACC) by industry
+  from Aswath Damodaran's data library, e.g.
+  `download_data("Damodaran", "wacc")`. `region` selects the US (default),
+  Europe, Japan, emerging markets, global, China, India, or Australia, New
+  Zealand, and Canada, and `year` reads archived years (from 1998 for the US)
+  into a panel. Reading the Excel files requires the suggested readxl package
+  (#298).
+
 # tidyfinance 0.9.0
 
 ## Breaking changes

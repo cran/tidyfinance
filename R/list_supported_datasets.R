@@ -508,10 +508,13 @@ list_supported_datasets_other <- function() {
       "jkp",
       "liquidity",
       "mispricing",
+      "wacc",
       "risk_free",
       "high_frequency_sp500",
       "factor_library",
-      "factor_library_grid"
+      "factor_library_costs",
+      "factor_library_grid",
+      "factor_library_persistence"
     ),
     "dataset_name" = c(
       "YahooFinance",
@@ -523,10 +526,13 @@ list_supported_datasets_other <- function() {
       "Global Factor Data",
       "Liquidity Factors",
       "Mispricing Factors",
+      "Cost of Capital by Industry",
       "Risk-Free Rate",
       "High Frequency S&P 500",
       "Factor Library",
-      "Factor Library Grid"
+      "Factor Library Costs",
+      "Factor Library Grid",
+      "Factor Library Persistence"
     ),
     "domain" = c(
       "Stock Prices",
@@ -538,6 +544,9 @@ list_supported_datasets_other <- function() {
       "Global Factor Data",
       "Pastor-Stambaugh",
       "Stambaugh-Yuan",
+      "Damodaran",
+      "Tidy Finance",
+      "Tidy Finance",
       "Tidy Finance",
       "Tidy Finance",
       "Tidy Finance",
@@ -599,11 +608,11 @@ list_supported_datasets <- function(domain = NULL, as_vector = FALSE) {
 
 #' @rdname list_supported_datasets
 #' @description
-#' `list_supported_types()` is a soft-deprecated alias for
+#' `list_supported_types()` is a deprecated alias for
 #' `list_supported_datasets()`.
 #' @export
 list_supported_types <- function(domain = NULL, as_vector = FALSE) {
-  lifecycle::deprecate_soft(
+  lifecycle::deprecate_warn(
     when = "0.5.1",
     what = "list_supported_types()",
     with = "list_supported_datasets()"

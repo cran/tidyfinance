@@ -69,8 +69,6 @@ sorting_data <- crsp_monthly |>
   join_lagged_values(
     new_data = sorting_variable_data,
     id_keys = "gvkey",
-    min_lag = months(7),
-    max_lag = months(18),
     ff_adjustment = TRUE
   ) |>
   select(
@@ -161,6 +159,33 @@ factor_returns_customized <- implement_portfolio_sort(
   quiet = TRUE
 ) |>
   compute_long_short_returns(direction = "bottom_minus_top")
+
+## -----------------------------------------------------------------------------
+momentum_data <- crsp_monthly |>
+  arrange(permno, date) |>
+  group_by(permno) |>
+  mutate(
+    momentum = slider::slide_index_dbl(
+      ret,
+      date,
+      \(x) if (length(x) == 6) prod(1 + x) - 1 else NA_real_,
+      .before = months(5)
+    )
+  ) |>
+  ungroup() |>
+  add_lagged_columns(cols = "momentum", lag = months(1), by = "permno")
+
+momentum_returns <- implement_portfolio_sort(
+  data = momentum_data,
+  sorting_variables = "momentum_lag",
+  sorting_method = "univariate",
+  holding_period = 6,
+  portfolio_sort_options = portfolio_sort_options(
+    breakpoint_options_main = breakpoint_options(n_portfolios = 10)
+  ),
+  quiet = TRUE
+) |>
+  compute_long_short_returns(direction = "top_minus_bottom")
 
 ## -----------------------------------------------------------------------------
 fm_data <- sorting_data |>

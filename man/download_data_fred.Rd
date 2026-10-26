@@ -22,8 +22,8 @@ provided, the full dataset is returned.}
 A tibble containing the processed data with three columns:
 \describe{
 \item{date}{The date corresponding to the data point.}
-\item{value}{The value of the data series at that date.}
 \item{series}{The FRED series ID corresponding to the data.}
+\item{value}{The value of the data series at that date.}
 }
 }
 \description{
@@ -33,8 +33,8 @@ Downloads a specified data series from the Federal Reserve Economic Data
 \details{
 Constructs the URL based on the provided FRED series ID, performs an HTTP
 GET request to download the data in CSV format, and processes it to a tidy
-tibble format. The resulting tibble includes the date, value, and the series
-ID.
+tibble format. The resulting tibble includes the date, the series ID, and
+the value.
 
 This approach is inspired by \code{quantmod::getSymbolsFRED()} which uses a
 different wrapper around the same FRED download data site. If you want to
@@ -52,6 +52,7 @@ package.
 Other download functions:
 \code{\link[=download_data]{download_data()}},
 \code{\link[=download_data_constituents]{download_data_constituents()}},
+\code{\link[=download_data_damodaran]{download_data_damodaran()}},
 \code{\link[=download_data_factors_ff]{download_data_factors_ff()}},
 \code{\link[=download_data_factors_q]{download_data_factors_q()}},
 \code{\link[=download_data_fred_md]{download_data_fred_md()}},

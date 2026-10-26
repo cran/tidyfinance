@@ -37,8 +37,8 @@ install.packages("tidyfinance")
 You can install the development version of `tidyfinance` from
 [GitHub](https://github.com/tidy-finance/r-tidyfinance) via:
 
-    # install.packages("pak")
-    pak::pak("tidy-finance/r-tidyfinance")
+    # install.packages("remotes")
+    remotes::install_github("tidy-finance/r-tidyfinance")
 
 ## Usage
 
@@ -291,6 +291,39 @@ download_data(
 #> # ℹ 14 more rows
 ```
 
+To download the cost of capital (WACC) by industry from [Aswath
+Damodaran’s data
+library](https://pages.stern.nyu.edu/~adamodar/New_Home_Page/data.html),
+optionally selecting a `region` (e.g., `"us"`, the default, or
+`"europe"`) and archived years via `year`. Reading the Excel files
+requires the `readxl` package:
+
+``` r
+download_data(
+  domain = "Damodaran",
+  dataset = "wacc",
+  region = "us",
+  year = 2023:2024
+)
+#> # A tibble: 192 × 14
+#>    region  year industry  number_of_firms  beta cost_of_equity equity_to_capital
+#>    <chr>  <int> <chr>               <int> <dbl>          <dbl>             <dbl>
+#>  1 us      2023 Advertis…              57 1.37          0.102              0.748
+#>  2 us      2023 Aerospac…              70 1.08          0.0883             0.797
+#>  3 us      2023 Air Tran…              25 1.27          0.0971             0.381
+#>  4 us      2023 Apparel                38 1.19          0.0938             0.672
+#>  5 us      2023 Auto & T…              34 1.52          0.109              0.763
+#>  6 us      2023 Auto Par…              39 1.34          0.101              0.722
+#>  7 us      2023 Bank (Mo…              15 1.06          0.0876             0.316
+#>  8 us      2023 Banks (R…             625 0.461         0.0600             0.495
+#>  9 us      2023 Beverage…              19 1.13          0.0909             0.803
+#> 10 us      2023 Beverage…              29 0.764         0.0740             0.854
+#> # ℹ 182 more rows
+#> # ℹ 7 more variables: sd_stock <dbl>, cost_of_debt <dbl>, tax_rate <dbl>,
+#> #   after_tax_cost_of_debt <dbl>, debt_to_capital <dbl>, wacc <dbl>,
+#> #   wacc_local <dbl>
+```
+
 To download multiple series from the Federal Reserve Economic Data
 (FRED):
 
@@ -416,6 +449,14 @@ underlying data and set your credentials via
 `Sys.setenv(WRDS_USER = "your_username", WRDS_PASSWORD = "your_password")`
 or the `set_wrds_credentials()` helper function.
 
+A WRDS account alone is not enough to connect: you also need to enroll
+in two-factor authentication (Duo) and accept the WRDS terms of use on
+the WRDS website. When you connect, approve the Duo push notification on
+your device. See `?get_wrds_connection` for the full setup checklist.
+
+The WRDS downloads tell you when they connect and how long the download
+took. Pass `quiet = TRUE` to suppress these messages.
+
 To download monthly CRSP data:
 
 ``` r
@@ -425,22 +466,28 @@ download_data(
   start_date = "2020-01-01",
   end_date = "2020-12-31"
 )
-#> # A tibble: 43,329 × 14
+#> ℹ Connecting to WRDS. Approve the Duo request if prompted.
+#> ✔ Connected to WRDS. [4s]
+#> 
+#> ℹ Downloading CRSP monthly data from WRDS. This can take a few minutes.
+#> ✔ Downloaded CRSP monthly data from WRDS. [3.5s]
+#> 
+#> # A tibble: 43,478 × 15
 #>    permno date       calculation_date      ret   shrout    prc primaryexch siccd
 #>     <int> <date>     <date>              <dbl>    <dbl>  <dbl> <chr>       <int>
-#>  1  10026 2020-01-01 2020-01-31       -0.100     1.89e7 166.   Q            2052
-#>  2  10028 2020-01-01 2020-01-31        0.607     2.69e7   2.17 A            5094
-#>  3  10032 2020-01-01 2020-01-31       -0.0756    2.92e7  71.1  Q            3672
-#>  4  10044 2020-01-01 2020-01-31       -0.0986    6   e6   8.32 Q            2060
-#>  5  10051 2020-01-01 2020-01-31       -0.115     3.73e7  24.4  N            8093
-#>  6  10104 2020-01-01 2020-01-31       -0.00561   3.21e9  52.4  N            7372
-#>  7  10107 2020-01-01 2020-01-31        0.0795    7.61e9 170.   Q            7370
-#>  8  10138 2020-01-01 2020-01-31        0.0959    2.35e8 134.   Q            6211
-#>  9  10145 2020-01-01 2020-01-31       -0.0214    7.15e8 173.   N            5099
-#> 10  10158 2020-01-01 2020-01-31        0.0966    2.90e7  19.2  N            8711
-#> # ℹ 43,319 more rows
-#> # ℹ 6 more variables: listing_age <int>, mktcap <dbl>, mktcap_lag <dbl>,
-#> #   exchange <chr>, industry <chr>, ret_excess <dbl>
+#>  1  14313 2020-01-01 2020-01-31        0.00609   2.10e6   2.31 Q            3629
+#>  2  14316 2020-01-01 2020-01-31       -0.158     6.54e7  16.2  Q            2834
+#>  3  14317 2020-01-01 2020-01-31        0.129     2.54e7  79.7  Q            1542
+#>  4  14318 2020-01-01 2020-01-31       -0.0380    6.84e7  31.9  Q            6351
+#>  5  14325 2020-01-01 2020-01-31        0.276     5.94e7  76.0  Q            3841
+#>  6  14328 2020-01-01 2020-01-31       -0.0994    5.21e7   6.52 N            7832
+#>  7  14329 2020-01-01 2020-01-31        0.0171    2.49e8  44.1  N            5812
+#>  8  14338 2020-01-01 2020-01-31       -0.0280    2.82e8 108.   N            7011
+#>  9  14339 2020-01-01 2020-01-31        0.111     2.05e7   6.5  Q            6799
+#> 10  14352 2020-01-01 2020-01-31        0.0295    3.92e7   8.73 Q            2834
+#> # ℹ 43,468 more rows
+#> # ℹ 7 more variables: listing_age <int>, mktcap <dbl>, mktcap_lag <dbl>,
+#> #   prc_lag <dbl>, exchange <chr>, industry <chr>, ret_excess <dbl>
 ```
 
 To download annual (or quaterly) Compustat data:
@@ -452,7 +499,13 @@ download_data(
   start_date = "2020-01-01",
   end_date = "2020-12-31"
 )
-#> # A tibble: 11,992 × 25
+#> ℹ Connecting to WRDS. Approve the Duo request if prompted.
+#> ✔ Connected to WRDS. [4s]
+#> 
+#> ℹ Downloading Compustat annual data from WRDS. This can take a few minutes.
+#> ✔ Downloaded Compustat annual data from WRDS. [1.3s]
+#> 
+#> # A tibble: 11,993 × 25
 #>    gvkey  date       datadate        seq     ceq      at      lt  txditc    txdb
 #>    <chr>  <date>     <date>        <dbl>   <dbl>   <dbl>   <dbl>   <dbl>   <dbl>
 #>  1 001004 2020-05-01 2020-05-31   903.    9.03e2 2.08e+3 1.18e+3 0       0      
@@ -465,7 +518,7 @@ download_data(
 #>  8 001078 2020-12-01 2020-12-31 32784     3.28e4 7.25e+4 3.95e+4 1.41e+3 1.41e+3
 #>  9 001084 2020-12-01 2020-12-31    -2.67 -2.67e0 6.92e-1 3.36e+0 0       0      
 #> 10 001096 2020-12-01 2020-12-31  3372.    3.37e3 1.11e+4 6.69e+3 6.48e+2 6.48e+2
-#> # ℹ 11,982 more rows
+#> # ℹ 11,983 more rows
 #> # ℹ 16 more variables: itcb <dbl>, pstkrv <dbl>, pstkl <dbl>, pstk <dbl>,
 #> #   capx <dbl>, oancf <dbl>, sale <dbl>, cogs <dbl>, xint <dbl>, xsga <dbl>,
 #> #   ib <dbl>, curcd <chr>, be <dbl>, op <dbl>, at_lag <dbl>, inv <dbl>
@@ -478,6 +531,12 @@ download_data(
   domain = "WRDS",
   dataset = "ccm_links"
 )
+#> ℹ Connecting to WRDS. Approve the Duo request if prompted.
+#> ✔ Connected to WRDS. [4.1s]
+#> 
+#> ℹ Downloading CRSP-Compustat links from WRDS. This can take a few minutes.
+#> ✔ Downloaded CRSP-Compustat links from WRDS. [1.1s]
+#> 
 #> # A tibble: 33,324 × 4
 #>    permno gvkey  linkdt     linkenddt 
 #>     <dbl> <chr>  <date>     <date>    
@@ -485,7 +544,7 @@ download_data(
 #>  2  10015 001001 1983-09-20 1986-07-31
 #>  3  10023 001002 1972-12-14 1973-06-05
 #>  4  10031 001003 1983-12-07 1989-08-16
-#>  5  54594 001004 1972-04-24 2026-10-05
+#>  5  54594 001004 1972-04-24 2026-10-25
 #>  6  61903 001005 1973-01-31 1983-01-31
 #>  7  10058 001007 1973-10-01 1979-01-30
 #>  8  10058 001007 1979-01-31 1984-09-28
@@ -504,6 +563,12 @@ download_data(
   start_date = "2019-01-01",
   end_date = "2021-12-31"
 )
+#> ℹ Connecting to WRDS. Approve the Duo request if prompted.
+#> ✔ Connected to WRDS. [3.6s]
+#> 
+#> ℹ Downloading enhanced TRACE data from WRDS. This can take a few minutes.
+#> ✔ Downloaded enhanced TRACE data from WRDS. [1.2s]
+#> 
 #> # A tibble: 7,694 × 8
 #>    cusip_id  trd_exctn_dt trd_exctn_tm rptd_pr entrd_vol_qt yld_pt rpt_side_cd
 #>    <chr>     <date>       <time>         <dbl>        <dbl>  <dbl> <chr>      
@@ -544,9 +609,9 @@ download_data(
 #>  5 2.12e6 1960-06-01  0.00232 assetgrowth                    0.2              NA
 #>  6 2.12e6 1960-07-01  0.0306  assetgrowth                    0.2              NA
 #>  7 2.12e6 1960-08-01 -0.0193  assetgrowth                    0.2              NA
-#>  8 2.12e6 1960-09-01  0.0347  assetgrowth                    0.2              NA
-#>  9 2.12e6 1960-10-01  0.0294  assetgrowth                    0.2              NA
-#> 10 2.12e6 1960-11-01 -0.0370  assetgrowth                    0.2              NA
+#>  8 2.12e6 1960-09-01  0.0360  assetgrowth                    0.2              NA
+#>  9 2.12e6 1960-10-01  0.0302  assetgrowth                    0.2              NA
+#> 10 2.12e6 1960-11-01 -0.0283  assetgrowth                    0.2              NA
 #> # ℹ 769 more rows
 #> # ℹ 13 more variables: min_listing_age <int>, exclude_financials <lgl>,
 #> #   exclude_utilities <lgl>, exclude_negative_book_equity <lgl>,

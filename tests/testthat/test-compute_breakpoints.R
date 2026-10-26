@@ -237,23 +237,21 @@ test_that("NULL data_options uses defaults without error", {
 })
 
 
-test_that("interior breakpoints are slightly larger than raw quantiles", {
-  data <- data.frame(id = 1:1000, value = seq_len(1000))
-  bp <- compute_breakpoints(data, "value", breakpoint_options(n_portfolios = 5))
-  raw_q <- quantile(
-    data$value,
-    probs = seq(0, 1, length.out = 6),
-    na.rm = TRUE,
-    names = FALSE
-  )
+test_that("a value on an interior breakpoint joins the portfolio above", {
+  # assign_portfolio() uses findInterval(), which counts breakpoints <= value,
+  # so a value lying exactly on an interior breakpoint joins the upper
+  # portfolio. This pins down the tie behaviour that the previous test (which
+  # compared a quantile to itself plus 1e-20) could not detect. The treatment
+  # of a breakpoint exactly at zero is a separate, known edge case.
+  data <- data.frame(id = 1:5, value = c(1, 2, 3, 4, 5))
+  options <- breakpoint_options(n_portfolios = 2)
 
-  # First breakpoint is untouched
-  expect_equal(bp[1], raw_q[1])
-  # Interior breakpoints (indices 2 through n+1) have epsilon added
+  breakpoints <- compute_breakpoints(data, "value", options)
+  expect_equal(unname(breakpoints[2]), 3) # the single interior breakpoint
 
-  for (i in 2:6) {
-    expect_equal(bp[i], raw_q[i] + 1e-20, tolerance = 1e-25)
-  }
+  portfolios <- assign_portfolio(data, "value", options)
+  expect_identical(portfolios, c(1L, 1L, 2L, 2L, 2L))
+  expect_identical(portfolios[data$value == 3], 2L)
 })
 
 test_that("smooth_bunching handles clustering on both edges", {
@@ -630,10 +628,10 @@ test_that(
     sorting_var <- rnorm(100)
     data <- data.frame(mktcap_lag = mktcap, sorting_var = sorting_var)
 
-    # manual: cutoff = quantile(1:100, 0.2) = 20.8; keep stocks
+    # manual: min_mktcap = quantile(1:100, 0.2) = 20.8; keep stocks
     # with mktcap > 20.8
-    size_cutoff <- quantile(mktcap, 0.2, na.rm = TRUE)
-    above <- mktcap > size_cutoff
+    min_mktcap <- quantile(mktcap, 0.2, na.rm = TRUE)
+    above <- mktcap > min_mktcap
     expected <- unname(quantile(
       sorting_var[above],
       seq(0, 1, length.out = 6),
@@ -653,22 +651,22 @@ test_that(
 test_that(
   paste0(
     "breakpoints_min_size_threshold excludes stocks ",
-    "exactly at the cutoff (strict > not >=)"
+    "exactly at the minimum market cap (strict > not >=)"
   ),
   {
-    # Construct data where one stock lands exactly at the quantile cutoff.
+    # Construct data where one stock lands exactly at the quantile.
     # With mktcap = c(10, 20, 30, 40, 50) and threshold = 0.25:
-    # quantile type 7: h = 1 + 0.25*4 = 2; cutoff = mktcap[2] = 20 (exact
+    # quantile type 7: h = 1 + 0.25*4 = 2; min_mktcap = mktcap[2] = 20 (exact
     # integer index)
     mktcap <- c(10, 20, 30, 40, 50)
     sorting_var <- c(1.0, 2.0, 3.0, 4.0, 5.0)
     data <- data.frame(mktcap_lag = mktcap, sorting_var = sorting_var)
 
-    size_cutoff <- quantile(mktcap, 0.25, na.rm = TRUE)
-    # stocks with mktcap strictly > cutoff are included; the stock at exactly
-    # cutoff is excluded
-    above <- mktcap > size_cutoff
-    expect_false(above[mktcap == size_cutoff]) # boundary stock excluded
+    min_mktcap <- quantile(mktcap, 0.25, na.rm = TRUE)
+    # stocks with mktcap strictly > min_mktcap are included; the stock at
+    # exactly min_mktcap is excluded
+    above <- mktcap > min_mktcap
+    expect_false(above[mktcap == min_mktcap]) # boundary stock excluded
 
     expected <- unname(quantile(
       sorting_var[above],
@@ -710,14 +708,14 @@ test_that(
     expect_true(all(!is.na(bp)))
     expect_length(bp, 4)
 
-    # manual: cutoff uses only non-NA mktcap values; row with mktcap=NA is
+    # manual: min_mktcap uses only non-NA mktcap values; row with mktcap=NA is
     # excluded
-    size_cutoff <- quantile(
+    min_mktcap <- quantile(
       c(10, 20, 30, 40, 50, 60, 70, 80, 90),
       0.2,
       na.rm = TRUE
     )
-    above <- !is.na(data$mktcap_lag) & data$mktcap_lag > size_cutoff
+    above <- !is.na(data$mktcap_lag) & data$mktcap_lag > min_mktcap
     expected <- unname(quantile(
       data$sorting_var[above],
       seq(0, 1, length.out = 4),
@@ -1022,3 +1020,21 @@ test_that(
     expect_length(result, 4L)
   }
 )
+
+test_that("an absolute min_mktcap matches filtering the data", {
+  data <- tibble::tibble(
+    x = as.numeric(1:100),
+    mktcap_lag = as.numeric(100:1)
+  )
+  with_min_mktcap <- compute_breakpoints(
+    data,
+    "x",
+    breakpoint_options(n_portfolios = 4, breakpoints_min_mktcap = 40)
+  )
+  filtered <- compute_breakpoints(
+    data[data$mktcap_lag > 40, ],
+    "x",
+    breakpoint_options(n_portfolios = 4)
+  )
+  expect_equal(with_min_mktcap, filtered)
+})

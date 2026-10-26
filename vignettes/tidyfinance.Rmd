@@ -55,7 +55,9 @@ premia and slopes, but the levels too (the uniformly positive "excess" returns
 reflect a built-in drift in the generator, not a market risk premium). Treat the
 code as the lesson and the numbers as placeholders; to reproduce the published
 premium, swap `"Pseudo Data"` for `"WRDS"` (after a one-time
-`set_wrds_credentials()`) and rerun.
+`set_wrds_credentials()`) and rerun. Besides the credentials, WRDS requires
+two-factor authentication (Duo) and acceptance of its terms of use; see the
+"WRDS account setup" section of `?get_wrds_connection`.
 
 ```{r}
 #| label: load-packages
@@ -205,14 +207,13 @@ look-ahead bias (slipping in information that was not yet public) creeps in if
 you are not careful: the accounting for fiscal year $t$ is not public the
 instant the year ends.
 
-`join_lagged_values()` merges the annual signal onto the monthly panel through a
-configurable lag window. Setting `ff_adjustment = TRUE` applies the Fama and
-French (1993) timing convention: accounting data are assumed public roughly six
-months after the fiscal year-end and held for the following twelve months.
-Because the pseudo statements all carry a December fiscal year-end, the
-7-to-18-month window places each signal in the July-to-June holding period that
-the convention prescribes. The window is anchored on the statement date, so for real firms with
-other fiscal year-ends the exact calendar months shift accordingly.
+`join_lagged_values()` merges the annual signal onto the monthly panel. Without
+further options it uses a lag window set by `min_lag` and `max_lag`. Setting
+`ff_adjustment = TRUE` applies the Fama and French (1993) timing convention
+instead: the accounting data of a fiscal year ending in calendar year $t$ are
+assumed public by the end of June of $t+1$ and are used from July of $t+1$
+through June of $t+2$. Every firm updates in July, whatever its fiscal
+year-end, so no lag window is needed.
 
 ```{r}
 #| label: align-signal
@@ -220,8 +221,6 @@ sorting_data <- crsp_monthly |>
   join_lagged_values(
     new_data = sorting_variable_data,
     id_keys = "gvkey",
-    min_lag = months(7),
-    max_lag = months(18),
     ff_adjustment = TRUE
   ) |>
   select(
@@ -276,8 +275,9 @@ portfolio_returns
 
 This baseline call named only two things; everything else came from a documented
 default. That is the point: a default call reproduces standard practice, and every
-construction choice that papers usually leave implicit --- an 80th-percentile cap
-for the capped value-weighted return, no minimum portfolio size, the standard
+construction choice that papers usually leave implicit --- a cap at the 80th
+percentile of NYSE market capitalization for the capped value-weighted return
+(Jensen, Kelly, and Pedersen 2023), no minimum portfolio size, the standard
 CRSP/Compustat column names --- is here an argument you can see and change. The
 output reports three weighting schemes per portfolio-month: value-weighted
 (`ret_excess_vw`), equal-weighted (`ret_excess_ew`), and capped value-weighted
@@ -370,11 +370,64 @@ factor_returns_customized <- implement_portfolio_sort(
   compute_long_short_returns(direction = "bottom_minus_top")
 ```
 
+Because the portfolios are rebalanced in July, the screens are evaluated in July
+only: a firm whose earnings turn negative later in the year stays in its portfolio
+until the next rebalancing, so no holding-month return is dropped based on
+information from that month. This is the default
+(`filter_options(timing = "formation")`). Setting `timing = "every_period"`
+applies the screens in every month instead and warns that the factor returns can
+then contain look-ahead bias.
+
 Moving from a univariate to a size-controlled bivariate sort was a one-word change
 to `sorting_method`; the surrounding pipeline is identical. That is the point of
 exposing construction choices as arguments. The lower-level building blocks
 (`compute_breakpoints()`, `assign_portfolio()`, `compute_portfolio_returns()`)
 remain available when you need finer control over one stage.
+
+Some factors are built with *staggered* rebalancing instead: portfolios are
+formed every month and each cohort is held for several months, so that several
+overlapping cohorts are held at any time. Jegadeesh and Titman (1993) build
+momentum this way. Their six-month strategy sorts stocks on the past six-month
+return and holds each cohort for six months; `holding_period = 6` averages the
+six cohorts held in each month, and `skip` delays the first holding month.
+
+```{r}
+#| label: staggered-momentum
+momentum_data <- crsp_monthly |>
+  arrange(permno, date) |>
+  group_by(permno) |>
+  mutate(
+    momentum = slider::slide_index_dbl(
+      ret,
+      date,
+      \(x) if (length(x) == 6) prod(1 + x) - 1 else NA_real_,
+      .before = months(5)
+    )
+  ) |>
+  ungroup() |>
+  add_lagged_columns(cols = "momentum", lag = months(1), by = "permno")
+
+momentum_returns <- implement_portfolio_sort(
+  data = momentum_data,
+  sorting_variables = "momentum_lag",
+  sorting_method = "univariate",
+  holding_period = 6,
+  portfolio_sort_options = portfolio_sort_options(
+    breakpoint_options_main = breakpoint_options(n_portfolios = 10)
+  ),
+  quiet = TRUE
+) |>
+  compute_long_short_returns(direction = "top_minus_bottom")
+```
+
+Both steps work on calendar months rather than rows, so gaps in a stock's
+history cannot shift the signal: the six-month window is indexed by `date` and
+requires six monthly returns, and `add_lagged_columns()` attaches the value of
+exactly one month earlier by shifting dates and joining, so a stock without a
+return in the previous month gets `NA` instead of an older value. The signal
+of month $t$ therefore uses returns up to month $t-1$ only, and each cohort is
+formed with information available at the start of the month in which it is
+first held.
 
 ## Step 6: Run an asset-pricing test
 
@@ -420,6 +473,48 @@ $t$-statistic here, but that reflects only the generator's built-in positive ret
 drift, not a real average return. Switching the standard-error
 treatment (`vcov = "iid"`) or adding a regressor is a one-argument change.
 
+## Construction conventions
+
+A few conventions run through the whole pipeline. The defaults follow standard
+practice, but it helps to know them---especially when you bring your own data or
+read the results closely.
+
+- **Dates are the first of the month.** Every monthly panel from
+  `download_data()` is dated the first calendar day of the month, and the month-
+  and year-based lags of `add_lagged_columns()` and `join_lagged_values()` assume
+  this. On a date that falls on another day, a monthly lag can return `NA` or a
+  value from the wrong month; floor such dates with
+  `lubridate::floor_date(date, "month")` first.
+- **Lag the signal before you sort.** A sort pairs a stock's sorting variable
+  with the return in the *same* row, so the signal must already be lagged---as in
+  Steps 2 and 3, where `add_lagged_columns()` and `join_lagged_values()` shift the
+  signal back before it meets the return. Sorting on a contemporaneous signal
+  looks ahead, and nothing downstream re-checks the timing for you.
+- **Breakpoints are formed each period, and ties go up.** `compute_breakpoints()`
+  uses the cross-section available at formation, and a stock whose sorting value
+  sits exactly on a breakpoint joins the portfolio *above* it. Breakpoints are
+  taken over all stocks unless `breakpoints_exchanges` restricts them (the usual
+  choice is `"NYSE"`).
+- **Weighting.** Value weights use the lagged market capitalization
+  (`mktcap_lag`). Capped value weights additionally cap each stock at the
+  `cap_weight` percentile (the 80th by default) of NYSE stocks on each date,
+  following Jensen, Kelly, and Pedersen (2023).
+- **Missing values.** A portfolio's return on a date is `NA` if a constituent's
+  return is missing or if the portfolio holds fewer than `min_portfolio_size`
+  stocks. The sample screens of `filter_options()` drop observations whose screen
+  value is missing. With annual rebalancing they apply in the formation month
+  only (`timing = "formation"`), so a stock that passes at formation keeps its
+  returns for the holding year.
+- **Data conventions worth knowing.** Excess returns subtract a risk-free rate
+  spliced from the three-month Treasury bill (before 2001) and the four-week bill
+  (afterwards), so its level steps at the splice. Book equity follows the
+  standard Fama--French definition and adds back deferred taxes. The CRSP 2.0
+  (CIZ) download is the default and already includes delisting returns. Downloads
+  are not sorted, so sort before any step that depends on row order
+  (`estimate_fama_macbeth()` does this internally). The pseudo data match the
+  real panel's columns, types, and missingness but not its economic relations, so
+  any premium computed on them is noise.
+
 ## Where to go next
 
 You have now run the complete `tidyfinance` workflow: download, construct and lag
@@ -446,6 +541,14 @@ Returns on Stocks and Bonds." *Journal of Financial Economics* 33 (1): 3--56.
 
 Fama, Eugene F., and James D. MacBeth. 1973. "Risk, Return, and Equilibrium:
 Empirical Tests." *Journal of Political Economy* 81 (3): 607--636.
+
+Jegadeesh, Narasimhan, and Sheridan Titman. 1993. "Returns to Buying Winners
+and Selling Losers: Implications for Stock Market Efficiency." *The Journal of
+Finance* 48 (1): 65--91.
+
+Jensen, Theis Ingerslev, Bryan Kelly, and Lasse Heje Pedersen. 2023. "Is
+There a Replication Crisis in Finance?" *The Journal of Finance* 78 (5):
+2465--2518.
 
 Newey, Whitney K., and Kenneth D. West. 1987. "A Simple, Positive
 Semi-Definite, Heteroskedasticity and Autocorrelation Consistent Covariance
